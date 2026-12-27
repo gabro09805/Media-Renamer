@@ -52,6 +52,8 @@ public sealed class RenamePlanner
     {
         var items = new List<PlanItem>();
         var videoTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The same targets with invalid characters replaced (only differs when ReplaceInvalid is off).
+        var cleanVideoTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var m in matches)
         {
@@ -82,7 +84,20 @@ public sealed class RenamePlanner
                 continue;
             }
 
-            if (!isSub) videoTargets[Path.GetFullPath(src)] = target;
+            // A file already named as Validate would name it is left alone: no "Invalid Characters" step for it.
+            var clean = target;
+            if (!options.ReplaceInvalid && PathSanitizer.HasInvalidChars(target))
+            {
+                var fixedRender = _renderer.Render(format, MediaBindingSource.From(m, prefs), replaceInvalid: true);
+                clean = fixedRender.Success ? BuildPath(root, fixedRender.Segments, ext, out _) ?? target : target;
+                if (SamePath(src, clean)) target = clean;
+            }
+
+            if (!isSub)
+            {
+                videoTargets[Path.GetFullPath(src)] = target;
+                cleanVideoTargets[Path.GetFullPath(src)] = clean;
+            }
             items.Add(new PlanItem(src, target, isSub, PlanState.Ready, WithInvalidNote(target, string.Join(" ", render.Warnings)), m, root));
         }
 
@@ -107,14 +122,25 @@ public sealed class RenamePlanner
             }
 
             var suffix = SubtitleSuffix(s);
-            var target = Path.Combine(Path.GetDirectoryName(videoTarget)!, Path.GetFileNameWithoutExtension(videoTarget) + suffix);
-            if (target.Length > MaxPath) target = ShortenFileName(target, suffix) ?? target;
+            var target = SubtitleTarget(videoTarget, suffix);
+            if (PathSanitizer.HasInvalidChars(target) && cleanVideoTargets.TryGetValue(Path.GetFullPath(s.LinkedVideoPath), out var cleanVideo)
+                && SubtitleTarget(cleanVideo, suffix) is var cleanSub && SamePath(s.Path, cleanSub))
+                target = cleanSub;
             items.Add(new PlanItem(s.Path, target, true, target.Length > MaxPath ? PlanState.InvalidPath : PlanState.Ready,
                 target.Length > MaxPath ? "Path too long." : WithInvalidNote(target, null), Root: options.RootFor(s.LinkedVideoPath)));
         }
 
         return Validate(items);
     }
+
+    private static string SubtitleTarget(string videoTarget, string suffix)
+    {
+        var target = Path.Combine(Path.GetDirectoryName(videoTarget)!, Path.GetFileNameWithoutExtension(videoTarget) + suffix);
+        return target.Length > MaxPath ? ShortenFileName(target, suffix) ?? target : target;
+    }
+
+    /// <summary>Exactly the same path (case included), as the "Already has the right name" check.</summary>
+    private static bool SamePath(string source, string target) => string.Equals(Path.GetFullPath(source), target, StringComparison.Ordinal);
 
     private static string? WithInvalidNote(string target, string? message)
     {

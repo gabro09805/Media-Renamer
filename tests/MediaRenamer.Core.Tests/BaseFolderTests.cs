@@ -155,9 +155,9 @@ public class InvalidCharacterTests : IDisposable
         };
     }
 
-    private IReadOnlyList<PlanItem> Plan(MatchResult m, bool replace) =>
+    private IReadOnlyList<PlanItem> Plan(MatchResult m, bool replace, string? root = null) =>
         new RenamePlanner().Plan(new[] { m }, Array.Empty<SubtitleFile>(), new MatchPreferences(),
-            new RenameOptions("{n}", "{n}/{n} - {s00e00} - {t}", ReplaceInvalid: replace));
+            new RenameOptions("{n}", "{n}/{n} - {s00e00} - {t}", LibraryRoot: root, ReplaceInvalid: replace));
 
     [Fact]
     public void Preview_keeps_the_refused_characters_and_flags_them()
@@ -189,6 +189,52 @@ public class InvalidCharacterTests : IDisposable
         Assert.Equal(PlanState.Ready, plan[0].Status);
         Assert.StartsWith(_dir, plan[0].Target);
         Assert.Contains("X: The Series", plan[0].Target);
+    }
+
+    private MatchResult Named(MatchResult m, string relative)
+    {
+        var path = Path.Combine(_dir, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.Move(m.File.Path, path);
+        return m with { File = new MediaFile { Path = path } };
+    }
+
+    [Fact]
+    public void A_file_already_named_as_validate_would_name_it_is_unchanged()
+    {
+        var m = Named(Ep("Goblin?", "Re: Start"), Path.Combine("Goblin", "Goblin - S01E01 - Re - Start.mkv"));
+        var plan = Plan(m, replace: false, root: _dir);
+        Assert.Equal(PlanState.Unchanged, plan[0].Status);
+        Assert.Equal(m.File.Path, plan[0].Target);
+        Assert.False(plan[0].HasInvalidCharacters);
+    }
+
+    [Fact]
+    public void A_file_already_named_exactly_is_unchanged()
+    {
+        var m = Named(Ep("Goblin", "Start"), Path.Combine("Goblin", "Goblin - S01E01 - Start.mkv"));
+        Assert.Equal(PlanState.Unchanged, Plan(m, replace: false, root: _dir)[0].Status);
+    }
+
+    [Fact]
+    public void A_different_case_is_not_the_same_name()
+    {
+        var m = Named(Ep("Goblin?", "Re: Start"), Path.Combine("Goblin", "goblin - S01E01 - Re - Start.mkv"));
+        var plan = Plan(m, replace: false, root: _dir);
+        Assert.Equal(PlanState.Ready, plan[0].Status);
+        Assert.True(plan[0].HasInvalidCharacters);
+    }
+
+    [Fact]
+    public void A_linked_subtitle_already_named_as_validate_would_name_it_is_unchanged()
+    {
+        var m = Named(Ep("Goblin?", "Re: Start"), Path.Combine("Goblin", "Goblin - S01E01 - Re - Start.mkv"));
+        var subPath = Path.Combine(_dir, "Goblin", "Goblin - S01E01 - Re - Start.it.srt");
+        File.WriteAllText(subPath, "x");
+        var sub = new SubtitleFile { Path = subPath, Language = "it", Format = SubtitleFormat.Srt, LinkedVideoPath = m.File.Path, Link = LinkConfidence.High };
+        var plan = new RenamePlanner().Plan(new[] { m }, new[] { sub }, new MatchPreferences(),
+            new RenameOptions("{n}", "{n}/{n} - {s00e00} - {t}", LibraryRoot: _dir, ReplaceInvalid: false));
+        Assert.All(plan, p => Assert.Equal(PlanState.Unchanged, p.Status));
     }
 
     [Fact]

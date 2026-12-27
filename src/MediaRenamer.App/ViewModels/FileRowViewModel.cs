@@ -31,7 +31,11 @@ public sealed partial class FileRowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DisplayNewName))]
     [NotifyPropertyChangedFor(nameof(HasIssue))]
     [NotifyPropertyChangedFor(nameof(NewNameParts))]
+    [NotifyPropertyChangedFor(nameof(IsUnchanged))]
     private PlanState? _state;
+
+    /// <summary>The file already has exactly the new name and path (as Validate would write it): shown with a green check.</summary>
+    public bool IsUnchanged => State == PlanState.Unchanged;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasWarning))]

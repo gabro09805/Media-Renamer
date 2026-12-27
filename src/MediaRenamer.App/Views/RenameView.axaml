@@ -87,19 +87,24 @@
                              DoubleTapped="OnNewNameDoubleTapped">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:FileRowViewModel">
-                                <ItemsControl ItemsSource="{Binding NewNameParts}" ToolTip.Tip="{Binding ToolTipText}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:PathPart">
-                                            <Panel>
-                                                <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" IsVisible="{Binding IsColored}" />
-                                                <TextBlock Text="{Binding Text}" IsVisible="{Binding IsPlain}" />
-                                            </Panel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" ToolTip.Tip="{Binding ToolTipText}">
+                                    <!-- Already named exactly like this (as Validate would write it): nothing to do. -->
+                                    <Path Data="M20 6 9 17l-5-5" Stroke="#2E9E4F" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round"
+                                          Width="12" Height="12" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" IsVisible="{Binding IsUnchanged}" />
+                                    <ItemsControl ItemsSource="{Binding NewNameParts}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PathPart">
+                                                <Panel>
+                                                    <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" IsVisible="{Binding IsColored}" />
+                                                    <TextBlock Text="{Binding Text}" IsVisible="{Binding IsPlain}" />
+                                                </Panel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
