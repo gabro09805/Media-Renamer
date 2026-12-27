@@ -36,6 +36,12 @@ public sealed class AppServices
     public FormatStore Formats { get; }
     public AppSettingsStore AppSettings { get; }
     public FormatRenderer Renderer { get; } = new();
+
+    /// <summary>
+    /// Downloads, Desktop, Documents…: a relative format lands in the closest one holding the file, else on its drive,
+    /// and emptied source folders are removed up to it. Null keeps files in their own folder and removes nothing (tests).
+    /// </summary>
+    public IReadOnlyList<string>? BaseAnchors { get; set; } = MediaRenamer.Platform.UserFolders.Anchors();
     public IReadOnlyList<PluginLoadResult> PluginResults { get; }
 
     public void ClearCache() => _cache.Clear();

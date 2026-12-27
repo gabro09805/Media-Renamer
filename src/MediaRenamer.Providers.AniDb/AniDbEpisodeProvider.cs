@@ -50,7 +50,7 @@ public sealed class AniDbEpisodeProvider : IEpisodeProvider
                 new ProviderRef(ProviderId, Mode, x.Entry.Aid.ToString(CultureInfo.InvariantCulture)),
                 AniDbMapper.MapTitles(x.Entry.Titles),
                 Year: null,
-                Kind: "Anime"))
+                Kind: ""))
             .ToList();
     }
 

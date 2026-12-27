@@ -147,12 +147,18 @@ public sealed partial class EditMatchViewModel : ViewModelBase
         Status = "Loading...";
         try
         {
-            if (_provider.Provider is IEpisodeProvider ep) await LoadSeriesAsync(ep, item.Result.Ref, null, null);
+            if (_provider.Provider is IEpisodeProvider ep)
+            {
+                await LoadSeriesAsync(ep, item.Result.Ref, null, null);
+                // AniDB search hits have no cover, type or year: the details just loaded do.
+                if (_series?.Source == item.Result.Ref) item.UseDetails(_series);
+            }
             else if (_provider.Provider is IMovieProvider mp)
             {
                 var movie = await mp.GetMovieAsync(item.Result.Ref, Language, _services.Settings.GetConfig(_provider.Provider), CancellationToken.None);
                 if (version != _version) return;
                 _movie = movie;
+                item.UseDetails(movie);
                 OnPropertyChanged(nameof(SelectedName));
                 OnPropertyChanged(nameof(CanConfirm));
                 Status = "Movie selected. Press OK.";

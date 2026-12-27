@@ -55,6 +55,20 @@ public sealed partial class RenameViewModel : ViewModelBase
     [ObservableProperty]
     private bool _canUndo;
 
+    /// <summary>A rename is running: the page is covered and the window cannot be closed until it ends.</summary>
+    [ObservableProperty]
+    private bool _isRenaming;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RenameProgressText))]
+    private int _renameDone;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RenameProgressText))]
+    private int _renameTotal;
+
+    public string RenameProgressText => $"{RenameDone} / {RenameTotal}";
+
     public string ActiveProviderText => ActiveProvider is null ? "No provider selected" : "Provider: " + ActiveProvider.Label;
 
     public int ReadyCount => Rows.Count(r => r.State == PlanState.Ready);
@@ -77,8 +91,25 @@ public sealed partial class RenameViewModel : ViewModelBase
     {
         var language = CurrentPreferences.OutputLanguage;
         var items = candidates.Select(c => new ResultItem(c,
-            (c.Titles.Resolve(language, MissingTranslationBehavior.UseEnglish) ?? c.Ref.Id) + (c.Year is { } y ? $" ({y})" : ""), loadThumbnail: true));
+            (c.Titles.Resolve(language, MissingTranslationBehavior.UseEnglish) ?? c.Ref.Id) + (c.Year is { } y ? $" ({y})" : ""),
+            loadThumbnail: true, resolveDetails: DetailsResolver(c, language)));
         return await CandidateChooser!(new ChooseMatchViewModel(title, files, items));
+    }
+
+    /// <summary>For hits without cover or type (AniDB): the provider's detail call, cached and reused when that hit is chosen.</summary>
+    private Func<Task<MediaEntity?>>? DetailsResolver(SearchResult hit, string language)
+    {
+        if (hit.PosterUri is not null && !string.IsNullOrEmpty(hit.Kind)) return null;
+        var entry = new[] { _episodeProvider, _movieProvider }
+            .FirstOrDefault(e => e is not null && string.Equals(e.Provider.ProviderId, hit.Ref.ProviderId, StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return null;
+        var config = _services.Settings.GetConfig(entry.Provider);
+        return entry.Provider switch
+        {
+            IEpisodeProvider p => async () => await p.GetSeriesAsync(hit.Ref, language, config, CancellationToken.None),
+            IMovieProvider p => async () => await p.GetMovieAsync(hit.Ref, language, config, CancellationToken.None),
+            _ => null,
+        };
     }
 
     public MatchPreferences CurrentPreferences => _services.MatchPreferences.Current;
@@ -312,7 +343,7 @@ public sealed partial class RenameViewModel : ViewModelBase
         foreach (var item in plan)
             if (byPath.TryGetValue(item.Source, out var row))
             {
-                row.DestinationRoot = string.IsNullOrWhiteSpace(_services.AppSettings.LibraryRoot) ? null : _services.AppSettings.LibraryRoot;
+                row.DestinationRoot = item.Root;
                 row.Apply(item);
                 row.Warning = item.Match is null ? null : MatchConsistency.Check(item.Match);
             }
@@ -321,34 +352,70 @@ public sealed partial class RenameViewModel : ViewModelBase
         Status = $"{ReadyCount} ready to rename" + (issues > 0 ? $", {issues} need attention (see tooltips)." : ".");
     }
 
-    public IReadOnlyList<PlanItem> BuildPlan() =>
+    /// <param name="replaceInvalid">
+    /// False (the preview) keeps characters Windows refuses, so they are shown; true is the "Validate" choice that replaces them.
+    /// </param>
+    public IReadOnlyList<PlanItem> BuildPlan(bool replaceInvalid = false) =>
         _planner.Plan(_matches, _import.Subtitles, CurrentPreferences,
             new RenameOptions(
                 _services.Formats.Selected(FormatKind.Movie).Expression,
                 _services.Formats.Selected(FormatKind.Series).Expression,
-                string.IsNullOrWhiteSpace(_services.AppSettings.LibraryRoot) ? null : _services.AppSettings.LibraryRoot));
+                string.IsNullOrWhiteSpace(_services.AppSettings.LibraryRoot) ? null : _services.AppSettings.LibraryRoot,
+                _services.BaseAnchors,
+                replaceInvalid));
 
-    /// <summary>The lines shown in the confirmation dialog: only items that will really be renamed.</summary>
-    public IReadOnlyList<PlanItem> PendingRenames() => BuildPlan().Where(p => p.CanRename).ToList();
+    /// <summary>Only items that will really be renamed.</summary>
+    public IReadOnlyList<PlanItem> PendingRenames(bool replaceInvalid = false) => BuildPlan(replaceInvalid).Where(p => p.CanRename).ToList();
 
     public RenameOutcome ApplyRename(IReadOnlyList<PlanItem> plan)
     {
+        var outcome = _executor.Execute(plan, NewJournalPath(), _services.BaseAnchors);
+        AfterRename(plan, outcome);
+        return outcome;
+    }
+
+    /// <summary>Renames on a background thread, reporting progress; the page shows a "please wait" cover meanwhile.</summary>
+    public async Task<RenameOutcome> ApplyRenameAsync(IReadOnlyList<PlanItem> plan)
+    {
+        RenameTotal = plan.Count;
+        RenameDone = 0;
+        IsRenaming = true;
+        Status = $"Renaming {plan.Count} file(s)...";
+        try
+        {
+            var progress = new Progress<int>(n => RenameDone = n);
+            var journal = NewJournalPath();
+            var anchors = _services.BaseAnchors;
+            var outcome = await Task.Run(() => _executor.Execute(plan, journal, anchors, progress));
+            AfterRename(plan, outcome);
+            return outcome;
+        }
+        finally { IsRenaming = false; }
+    }
+
+    private string NewJournalPath()
+    {
         var journalDir = Path.Combine(_services.Paths.Data, "journals");
         Directory.CreateDirectory(journalDir);
-        var journal = Path.Combine(journalDir, $"rename-{DateTime.Now:yyyyMMdd-HHmmss}.json");
-        var outcome = _executor.Execute(plan, journal);
+        return Path.Combine(journalDir, $"rename-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+    }
 
-        var moved = plan.Where(p => p.CanRename && p.Target is not null && File.Exists(p.Target)).ToDictionary(p => Path.GetFullPath(p.Source), p => p.Target!, StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < _files.Count; i++)
-            if (moved.TryGetValue(Path.GetFullPath(_files[i]), out var to)) _files[i] = to;
+    private void AfterRename(IReadOnlyList<PlanItem> plan, RenameOutcome outcome)
+    {
+        // Files renamed successfully leave the list (Undo brings them back); failed ones stay, so they can be looked at.
+        var moved = outcome.JournalPath is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : plan.Where(p => p.CanRename && p.Target is not null && File.Exists(p.Target) && !File.Exists(p.Source))
+                .Select(p => Path.GetFullPath(p.Source)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _files.RemoveAll(f => moved.Contains(Path.GetFullPath(f)));
 
         _manualLinks.Clear();
         _lastJournal = outcome.JournalPath;
         CanUndo = _lastJournal is not null;
         _matches = Array.Empty<MatchResult>();
         Rebuild();
-        Status = $"{outcome.Renamed} file(s) renamed" + (outcome.Failures.Count > 0 ? $", {outcome.Failures.Count} failed: {outcome.Failures[0].Error}" : ".");
-        return outcome;
+        Status = $"{outcome.Renamed} file(s) renamed"
+            + (outcome.RemovedFolders.Count > 0 ? $", {outcome.RemovedFolders.Count} empty folder(s) removed" : "")
+            + (outcome.Failures.Count > 0 ? $", {outcome.Failures.Count} failed: {outcome.Failures[0].Error}" : ".");
     }
 
     [RelayCommand]
@@ -357,9 +424,12 @@ public sealed partial class RenameViewModel : ViewModelBase
         if (_lastJournal is null || !File.Exists(_lastJournal)) { Status = "Nothing to undo."; return; }
         var entries = System.Text.Json.JsonSerializer.Deserialize<List<JournalEntry>>(File.ReadAllText(_lastJournal)) ?? new();
         var outcome = _executor.Undo(_lastJournal);
+        // The renamed files had left the list: the restored ones come back under their original names.
         var back = entries.ToDictionary(e => Path.GetFullPath(e.To), e => e.From, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < _files.Count; i++)
             if (back.TryGetValue(Path.GetFullPath(_files[i]), out var from) && File.Exists(from)) _files[i] = from;
+        foreach (var e in entries)
+            if (File.Exists(e.From) && !_files.Contains(e.From, StringComparer.OrdinalIgnoreCase)) _files.Add(e.From);
         _manualLinks.Clear();
         _lastJournal = null;
         CanUndo = false;

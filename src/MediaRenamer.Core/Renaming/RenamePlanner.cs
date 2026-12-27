@@ -16,12 +16,25 @@ public enum PlanState
     TargetExists,
 }
 
-public sealed record PlanItem(string Source, string? Target, bool IsSubtitle, PlanState Status, string? Message = null, MatchResult? Match = null)
+/// <param name="Root">The folder the format was applied from (library root, base folder or the file's own folder).</param>
+public sealed record PlanItem(string Source, string? Target, bool IsSubtitle, PlanState Status, string? Message = null, MatchResult? Match = null, string? Root = null)
 {
     public bool CanRename => Status == PlanState.Ready;
+
+    /// <summary>The target holds characters Windows refuses (planned with <see cref="RenameOptions.ReplaceInvalid"/> off).</summary>
+    public bool HasInvalidCharacters => Target is not null && PathSanitizer.HasInvalidChars(Target);
 }
 
-public sealed record RenameOptions(string MovieFormat, string SeriesFormat, string? LibraryRoot = null);
+/// <param name="BaseAnchors">
+/// When given (and no library root is set), a relative format is applied from <see cref="BaseFolders.For"/>
+/// (the closest of these folders holding the file, else its drive) instead of the file's own folder.
+/// </param>
+/// <param name="ReplaceInvalid">False keeps characters such as ? or : in the new names, so they can be shown and confirmed before renaming.</param>
+public sealed record RenameOptions(string MovieFormat, string SeriesFormat, string? LibraryRoot = null, IReadOnlyCollection<string>? BaseAnchors = null, bool ReplaceInvalid = true)
+{
+    public string RootFor(string file) =>
+        LibraryRoot ?? (BaseAnchors is not null ? BaseFolders.For(file, BaseAnchors) : Path.GetDirectoryName(Path.GetFullPath(file))!);
+}
 
 /// <summary>Computes the new path of every file without touching the disk (except existence checks).</summary>
 public sealed class RenamePlanner
@@ -52,25 +65,25 @@ public sealed class RenamePlanner
             }
 
             var format = m.Movie is not null ? options.MovieFormat : options.SeriesFormat;
-            var render = _renderer.Render(format, MediaBindingSource.From(m, prefs));
+            var render = _renderer.Render(format, MediaBindingSource.From(m, prefs), options.ReplaceInvalid);
             if (!render.Success)
             {
                 items.Add(new PlanItem(src, null, isSub, PlanState.FormatError, render.Error!.Message, m));
                 continue;
             }
 
-            var root = options.LibraryRoot ?? Path.GetDirectoryName(Path.GetFullPath(src))!;
+            var root = options.RootFor(src);
             // A subtitle matched on its own keeps its language/flag tags, e.g. ".it.forced.srt".
             var ext = standalone is not null ? SubtitleSuffix(standalone) : m.File.Extension.Length > 0 ? "." + m.File.Extension : "";
             var target = BuildPath(root, render.Segments, ext, out var error);
             if (target is null)
             {
-                items.Add(new PlanItem(src, null, isSub, PlanState.InvalidPath, error, m));
+                items.Add(new PlanItem(src, null, isSub, PlanState.InvalidPath, error, m, root));
                 continue;
             }
 
             if (!isSub) videoTargets[Path.GetFullPath(src)] = target;
-            items.Add(new PlanItem(src, target, isSub, PlanState.Ready, string.Join(" ", render.Warnings), m));
+            items.Add(new PlanItem(src, target, isSub, PlanState.Ready, WithInvalidNote(target, string.Join(" ", render.Warnings)), m, root));
         }
 
         var matchedAlone = matches.Where(m => m.File is SubtitleFile).Select(m => Path.GetFullPath(m.File.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -93,12 +106,22 @@ public sealed class RenamePlanner
                 continue;
             }
 
-            var target = Path.Combine(Path.GetDirectoryName(videoTarget)!, Path.GetFileNameWithoutExtension(videoTarget) + SubtitleSuffix(s));
+            var suffix = SubtitleSuffix(s);
+            var target = Path.Combine(Path.GetDirectoryName(videoTarget)!, Path.GetFileNameWithoutExtension(videoTarget) + suffix);
+            if (target.Length > MaxPath) target = ShortenFileName(target, suffix) ?? target;
             items.Add(new PlanItem(s.Path, target, true, target.Length > MaxPath ? PlanState.InvalidPath : PlanState.Ready,
-                target.Length > MaxPath ? "Path too long." : null));
+                target.Length > MaxPath ? "Path too long." : WithInvalidNote(target, null), Root: options.RootFor(s.LinkedVideoPath)));
         }
 
         return Validate(items);
+    }
+
+    private static string? WithInvalidNote(string target, string? message)
+    {
+        if (!PathSanitizer.HasInvalidChars(target)) return message;
+        var chars = string.Join(" ", PathSanitizer.InvalidSpans(target).Select(sp => target[sp.Start]).Distinct().Select(c => c < 32 ? "(control)" : c.ToString()));
+        var note = $"Contains characters not allowed in file names: {chars} (fixed with Validate when renaming).";
+        return string.IsNullOrWhiteSpace(message) ? note : message + " " + note;
     }
 
     public static string SubtitleSuffix(SubtitleFile s)
@@ -125,17 +148,44 @@ public sealed class RenamePlanner
         string full;
         try
         {
+            // Joined by hand: Path.Combine would take a segment such as "X: The Movie" for a drive and drop everything before it.
+            var sep = Path.DirectorySeparatorChar.ToString();
             full = absolute
-                ? Path.GetFullPath(Path.Combine(parts[0] + Path.DirectorySeparatorChar, Path.Combine(parts[1..])))
-                : Path.GetFullPath(Path.Combine(new[] { root }.Concat(parts).ToArray()));
+                ? Path.GetFullPath(parts[0] + sep + string.Join(sep, parts[1..]))
+                : Path.GetFullPath(Path.TrimEndingDirectorySeparator(root) + sep + string.Join(sep, parts));
         }
         catch (Exception ex) { error = ex.Message; return null; }
 
         var rootFull = Path.GetFullPath(root);
-        var rootDir = Path.TrimEndingDirectorySeparator(rootFull) + Path.DirectorySeparatorChar;
-        if (!absolute && !full.StartsWith(rootDir, StringComparison.OrdinalIgnoreCase)) { error = "The path escapes the destination folder."; return null; }
-        if (full.Length > MaxPath) { error = $"Path too long ({full.Length} characters)."; return null; }
+        if (!absolute && (!BaseFolders.IsSameOrUnder(full, rootFull) || string.Equals(Path.TrimEndingDirectorySeparator(full), Path.TrimEndingDirectorySeparator(rootFull), StringComparison.OrdinalIgnoreCase)))
+        { error = "The path escapes the destination folder."; return null; }
+        if (full.Length > MaxPath)
+        {
+            // Long titles (often used twice: folder and file name) easily pass MAX_PATH: shorten the end of the
+            // file name, which is usually the episode title, rather than refusing the file.
+            var shortened = ShortenFileName(full, ext);
+            if (shortened is null) { error = $"Path too long ({full.Length} characters), even with a shortened file name."; return null; }
+            full = shortened;
+        }
         return full;
+    }
+
+    private const int MinStemLength = 20;
+
+    private static string? ShortenFileName(string full, string ext)
+    {
+        var dir = Path.GetDirectoryName(full)!;
+        var name = Path.GetFileName(full);
+        var stem = name.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? name[..^ext.Length] : name;
+        var room = MaxPath - (dir.Length + 1) - ext.Length;
+        if (room < MinStemLength || room >= stem.Length) return null;
+
+        var cut = stem[..room];
+        var space = cut.LastIndexOf(' ');
+        if (space >= MinStemLength && space >= room - 20) cut = cut[..space];
+        cut = cut.TrimEnd(' ', '.', '-', ',', ';');
+        if (cut.Length == 0) return null;
+        return Path.Combine(dir, cut + ext);
     }
 
     private static IReadOnlyList<PlanItem> Validate(List<PlanItem> items)

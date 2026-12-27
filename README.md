@@ -5,7 +5,7 @@ Prende file con nomi disordinati come `Breaking.Bad.S01E02.720p.HDTV-GRP.mkv` e 
 `Breaking Bad/Season 01/Breaking Bad - S01E02 - Cat's in the Bag.mkv`, usando i dati dei database online
 [TMDB](https://www.themoviedb.org/) e [AniDB](https://anidb.net/).
 
-È scritto in C# (.NET 8) con interfaccia Avalonia. Oggi funziona su **Windows**; il codice è pensato per poter girare anche su Linux, ma la versione Linux non è mai stata provata.
+È scritto in C# (.NET 10) con interfaccia Avalonia. Oggi funziona su **Windows**; il codice è pensato per poter girare anche su Linux, ma la versione Linux non è mai stata provata.
 
 ---
 
@@ -28,7 +28,7 @@ Prende file con nomi disordinati come `Breaking.Bad.S01E02.720p.HDTV-GRP.mkv` e 
 ## Cosa sa fare
 
 - **Riconosce** film, serie, anime e sottotitoli partendo dal nome del file.
-- **Rinomina** i file in base a un formato che scegli tu, con anteprima e conferma prima di toccare qualunque file.
+- **Rinomina** i file in base a un formato che scegli tu, con anteprima dei nuovi nomi prima di toccare qualunque file.
 - **Non sovrascrive mai** file esistenti e permette di **annullare** (undo) l'ultima rinomina.
 - **Sposta** i file in una cartella libreria, creando le sottocartelle (ad esempio una per serie e una per stagione), oppure li rinomina sul posto.
 - **Episodi multipli**: gestisce file che contengono più episodi (`S01E01-02`, `Ep_01-02`).
@@ -88,7 +88,9 @@ AniDB richiede un *client name* registrato su anidb.net. Inseriscilo in Preferen
 3. **Controlla l'anteprima**: a destra, in *New Names*, vedi i nuovi nomi. Le cartelle hanno colori diversi per livello, così si distinguono dal nome del file. Le righe incerte sono segnalate.
 4. **Correggi se serve**: con **Edit** (o doppio clic su un nuovo nome) scegli a mano serie, episodio o film. Con **Search Episodes** associ gli episodi cercandoli direttamente.
 5. **Scegli il formato**: con **Edit Format** modifichi come devono essere composti i nomi ([vedi sotto](#formati-e-binding)).
-6. **Rinomina**: premi **Rename**. Si apre una finestra di conferma con tutte le modifiche; confermi e i file vengono rinominati. Se un file con lo stesso nome esiste già, quel file viene saltato, mai sovrascritto.
+6. **Rinomina**: premi **Rename**. Se tutti i nuovi nomi sono validi, i file vengono rinominati subito; durante l'operazione una finestra "Renaming files..." mostra l'avanzamento e il programma non si può chiudere. Se un file con lo stesso nome esiste già, quel file viene saltato, mai sovrascritto.
+   - L'anteprima mostra i nomi così come escono dal formato, anche con caratteri che Windows non accetta (`? : * " < > |`). In quel caso, premendo **Rename** si apre la finestra **Invalid Characters** con i caratteri evidenziati in rosso: **Validate** li sostituisce (per esempio `:` diventa ` - `, `?` viene tolto) e rinomina tutto, **Cancel** non fa nulla.
+   - Con un formato relativo (senza `{drive}` e senza cartella libreria) le cartelle vengono create nella cartella speciale più vicina che contiene il file (Download, Desktop, Documenti, Musica, Video, Immagini), altrimenti nella radice del disco. Le cartelle di origine che restano senza alcun file vengono eliminate.
 7. **Annulla**: se ti accorgi di un errore, usa **Undo last rename** per rimettere i nomi originali dell'ultima rinomina.
 
 ### Match Preferences
@@ -178,9 +180,9 @@ Esistono due tipi di provider:
 Un plugin può offrirne uno o entrambi (TMDB offre entrambi). I contratti sono in `src/MediaRenamer.Plugin.Abstractions/Contracts.cs`.
 
 ### Passo per passo
-1. Crea una libreria di classi .NET 8:
+1. Crea una libreria di classi .NET 10:
    ```powershell
-   dotnet new classlib -n MioProvider -f net8.0
+   dotnet new classlib -n MioProvider -f net10.0
    ```
 2. Aggiungi i riferimenti ai progetti `MediaRenamer.Plugin.Abstractions` e `MediaRenamer.Model` (percorso a quei `.csproj` nella cartella `src`).
 3. Scrivi la classe del plugin:

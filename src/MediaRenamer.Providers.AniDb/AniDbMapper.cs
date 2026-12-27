@@ -45,6 +45,7 @@ internal static class AniDbMapper
             PosterUri = string.IsNullOrEmpty(picture) ? null : new Uri(ImageBase + picture),
             Ids = ExternalIds.Empty.With("anidb", source.Id),
             Type = MapType((string?)anime.Element("type")),
+            TypeName = NullIfEmpty((string?)anime.Element("type")),
             Seasons = seasons,
         };
     }
@@ -89,6 +90,8 @@ internal static class AniDbMapper
             };
         }
     }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private static SeriesType MapType(string? type) => type?.ToLowerInvariant() switch
     {

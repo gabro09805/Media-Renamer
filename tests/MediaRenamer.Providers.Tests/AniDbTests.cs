@@ -76,7 +76,7 @@ public class AniDbEpisodeModeTests
 
         var bySynonym = await p.SearchSeriesAsync(new SearchQuery("case closed"), Config, default);
         Assert.Equal("266", bySynonym[0].Ref.Id);
-        Assert.Equal("Anime", bySynonym[0].Kind);
+        Assert.Equal("", bySynonym[0].Kind); // the title dump has no type: it comes with the details
 
         var byRomaji = await p.SearchSeriesAsync(new SearchQuery("Meitantei Conan"), Config, default);
         Assert.Equal("266", byRomaji[0].Ref.Id);
@@ -126,6 +126,7 @@ public class AniDbEpisodeModeTests
         var s = await p.GetSeriesAsync(new ProviderRef("anidb", ProviderMode.Episode, "266"), "it", Config, default);
 
         Assert.Equal(SeriesType.Anime, s.Type);
+        Assert.Equal("TV Series", s.TypeName);
         Assert.Equal(1996, s.Year);
         Assert.Equal("266", s.Ids.Get("anidb"));
         Assert.Equal(new[] { 0, 1 }, s.Seasons.Select(x => x.Number).OrderBy(x => x));

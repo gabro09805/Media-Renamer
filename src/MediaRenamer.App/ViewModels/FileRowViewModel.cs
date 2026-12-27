@@ -110,7 +110,8 @@ public sealed partial class FileRowViewModel : ObservableObject
         var baseDir = !string.IsNullOrEmpty(root) && IsUnder(targetDir, root!) ? System.IO.Path.TrimEndingDirectorySeparator(root!) : sourceDir;
         if (!IsUnder(targetDir, baseDir)) baseDir = targetDir;
 
-        parts.Add(new PathPart(prefix + baseDir.Replace('\\', '/') + "/", FolderBrushes[0]));
+        var shownBase = baseDir.Replace('\\', '/');
+        parts.Add(new PathPart(prefix + (shownBase.EndsWith('/') ? shownBase : shownBase + "/"), FolderBrushes[0]));
         var rest = System.IO.Path.GetRelativePath(baseDir, targetDir);
         if (rest != ".")
         {
@@ -122,12 +123,7 @@ public sealed partial class FileRowViewModel : ObservableObject
         return parts;
     }
 
-    private static bool IsUnder(string dir, string root)
-    {
-        var r = System.IO.Path.TrimEndingDirectorySeparator(root);
-        return string.Equals(dir, r, StringComparison.OrdinalIgnoreCase)
-            || dir.StartsWith(r + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsUnder(string dir, string root) => Core.Renaming.BaseFolders.IsSameOrUnder(dir, root);
 
     public bool HasIssue => State is not null and not PlanState.Ready and not PlanState.Unchanged;
 

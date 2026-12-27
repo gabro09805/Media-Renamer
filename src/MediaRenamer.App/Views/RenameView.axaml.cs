@@ -239,12 +239,34 @@ public partial class RenameView : UserControl
         _vm.AddPaths(folders.Select(f => f.Path.LocalPath));
     }
 
+    /// <summary>
+    /// Renames at once when every new name is valid; otherwise asks first (Validate fixes the names and renames, Cancel stops).
+    /// While files move the page is covered by a "please wait" panel and the window cannot be closed.
+    /// </summary>
     private async void OnRename(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_vm is null || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (_vm is null || _vm.IsRenaming || TopLevel.GetTopLevel(this) is not Window owner) return;
         var plan = _vm.PendingRenames();
         if (plan.Count == 0) { _vm.Status = "Nothing to rename: run Match first, or fix the highlighted items."; return; }
-        if (await new ConfirmRenameWindow(plan).ShowDialog<bool>(owner)) _vm.ApplyRename(plan);
+
+        var invalid = plan.Where(p => p.HasInvalidCharacters).ToList();
+        if (invalid.Count > 0)
+        {
+            var choice = await new InvalidCharactersWindow(invalid).ShowDialog<InvalidCharactersChoice>(owner);
+            if (choice != InvalidCharactersChoice.Validate) { _vm.Status = "Rename cancelled."; return; }
+            plan = _vm.PendingRenames(replaceInvalid: true);
+            if (plan.Count == 0) { _vm.Status = "Nothing to rename."; return; }
+        }
+
+        owner.Closing += BlockCloseWhileRenaming;
+        try { await _vm.ApplyRenameAsync(plan); }
+        catch (Exception ex) { _vm.Status = "Rename failed: " + ex.Message; }
+        finally { owner.Closing -= BlockCloseWhileRenaming; }
+    }
+
+    private void BlockCloseWhileRenaming(object? sender, WindowClosingEventArgs e)
+    {
+        if (_vm?.IsRenaming == true) e.Cancel = true;
     }
 
     private void OnDrop(object? sender, Avalonia.Input.DragEventArgs e)

@@ -79,8 +79,53 @@ internal sealed class AmbiguousSeries : IEpisodeProvider
     }
 }
 
+/// <summary>Returns the given titles as search hits (ids 1, 2, ...), each series with one episode.</summary>
+internal sealed class ListSeries(params string[] titles) : IEpisodeProvider
+{
+    public string ProviderId => "list";
+    public string DisplayName => "List";
+    public ProviderMode Mode => ProviderMode.Episode;
+    public ProviderCapabilities Capabilities => ProviderCapabilities.None;
+    public IReadOnlyList<ConfigField> ConfigSchema => Array.Empty<ConfigField>();
+    public Task<ConnectionTestResult> TestConnectionAsync(IProviderConfig c, CancellationToken ct) => Task.FromResult(new ConnectionTestResult(true, "ok"));
+
+    public Task<IReadOnlyList<SearchResult>> SearchSeriesAsync(SearchQuery q, IProviderConfig c, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<SearchResult>>(titles.Select((t, i) =>
+            new SearchResult(new ProviderRef("list", ProviderMode.Episode, (i + 1).ToString()), Fx.Titles(t), null, "Anime")).ToList());
+
+    public Task<Series> GetSeriesAsync(ProviderRef id, string l, IProviderConfig c, CancellationToken ct) =>
+        Task.FromResult(new Series { Source = id, Titles = Fx.Titles(titles[int.Parse(id.Id) - 1]) });
+
+    public Task<IReadOnlyList<Episode>> GetEpisodesAsync(ProviderRef id, IReadOnlyCollection<string> l, IProviderConfig c, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Episode>>(new[] { new Episode { Source = id, Titles = Fx.Titles("Ep"), Number = new Numbering(1, 1, 1) } });
+}
+
 public class MatchServiceTests
 {
+    [Fact]
+    public async Task Exact_title_still_asks_when_other_hits_contain_it()
+    {
+        IReadOnlyList<SearchResult>? offered = null;
+        var r = await new MatchService().MatchAsync(new[] { F("Ghost in the shell_Ep_01_SUB_ITA.mkv") }, ProviderMode.Episode,
+            null, new ListSeries("Ghost in the Shell", "The Ghost in the Shell", "Ghost in the Shell (2008)"),
+            new NoConfig(), new NoConfig(), new MatchPreferences(), default,
+            (title, files, candidates, ct) => { offered = candidates; return Task.FromResult<SearchResult?>(candidates[1]); });
+        Assert.Equal(3, offered!.Count);
+        Assert.Equal("The Ghost in the Shell", r[0].Series!.Titles.All[0].Value);
+    }
+
+    [Fact]
+    public async Task Exact_title_is_taken_when_no_other_hit_contains_it()
+    {
+        var asked = false;
+        var r = await new MatchService().MatchAsync(new[] { F("Ghost in the shell_Ep_01_SUB_ITA.mkv") }, ProviderMode.Episode,
+            null, new ListSeries("Ghost in the Shell", "Koukaku Kidoutai Arise"),
+            new NoConfig(), new NoConfig(), new MatchPreferences(), default,
+            (title, files, candidates, ct) => { asked = true; return Task.FromResult<SearchResult?>(null); });
+        Assert.False(asked);
+        Assert.Equal("Ghost in the Shell", r[0].Series!.Titles.All[0].Value);
+    }
+
     [Fact]
     public async Task Ambiguous_series_is_decided_by_the_chooser()
     {

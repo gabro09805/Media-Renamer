@@ -40,6 +40,27 @@ public class RenameTests : IDisposable
     }
 
     [Fact]
+    public void A_long_title_used_twice_is_shortened_to_fit_max_path_instead_of_failing()
+    {
+        var v = Touch("a.mkv");
+        var s = Touch("a.ita.srt");
+        var sub = new SubtitleFile { Path = s, Role = FileRole.Subtitle, Language = "ita", LinkedVideoPath = v, Link = LinkConfidence.High };
+        const string show = "Reborn as a Space Mercenary: I Woke Up Piloting the Strongest Starship!";
+        var m = Ep(v, 1, "The Mercenary Who Woke Up in the Cockpit of the Strongest Starship Ever Built in the Galaxy");
+        m = m with { Series = m.Series! with { Titles = Fx.Titles(show) } };
+        var opt = new RenameOptions("{n}", "{n}/Season {s00}/{n} - {s00e00} - {t}");
+
+        var plan = new RenamePlanner().Plan(new[] { m }, new[] { sub }, new MatchPreferences(), opt);
+
+        Assert.All(plan, p => Assert.Equal(PlanState.Ready, p.Status));
+        Assert.All(plan, p => Assert.True(p.Target!.Length <= 259, p.Target));
+        var name = Path.GetFileName(plan[0].Target!);
+        Assert.StartsWith("Reborn as a Space Mercenary - I Woke Up Piloting the Strongest Starship! - S01E01 - ", name);
+        Assert.EndsWith(".mkv", name);
+        Assert.EndsWith(".ita.srt", plan[1].Target!);
+    }
+
+    [Fact]
     public void Plans_video_and_subtitle_names()
     {
         var v = Touch("a.mkv");

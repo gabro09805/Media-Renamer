@@ -10,7 +10,8 @@
             <Setter Property="Background" Value="{Binding RowBackground}" />
         </Style>
     </UserControl.Styles>
-    <DockPanel>
+    <Panel>
+    <DockPanel IsEnabled="{Binding !IsRenaming}">
         <Border DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
@@ -113,4 +114,18 @@
         </Canvas>
         </Panel>
     </DockPanel>
+
+    <!-- Shown while files are being moved: nothing can be clicked and the window cannot be closed until it ends. -->
+    <Border IsVisible="{Binding IsRenaming}" Background="#99000000">
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,22" CornerRadius="8" MinWidth="360"
+                Background="{DynamicResource SystemControlBackgroundAltHighBrush}" BoxShadow="0 6 24 0 #88000000">
+            <StackPanel Spacing="12">
+                <TextBlock Text="Renaming files..." FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="Please wait, do not close the program." Opacity="0.75" HorizontalAlignment="Center" />
+                <ProgressBar Minimum="0" Maximum="{Binding RenameTotal}" Value="{Binding RenameDone}" Height="8" />
+                <TextBlock Text="{Binding RenameProgressText}" Opacity="0.75" HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
+    </Border>
+    </Panel>
 </UserControl>

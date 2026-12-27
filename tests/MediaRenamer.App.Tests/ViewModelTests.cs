@@ -38,8 +38,14 @@ internal sealed class Env
     public InMemorySecretStore Secrets { get; }
     public FakeTransport Transport { get; }
 
-    public AppServices CreateServices() => AppServices.Create(Paths, Secrets,
-        new PluginContext(new MemoryResponseCache(), TimeSpan.FromHours(1), Paths.Data, () => Transport));
+    public AppServices CreateServices()
+    {
+        var services = AppServices.Create(Paths, Secrets,
+            new PluginContext(new MemoryResponseCache(), TimeSpan.FromHours(1), Paths.Data, () => Transport));
+        // The real Downloads/Desktop… would send files from the temp folder to the root of the drive.
+        services.BaseAnchors = null;
+        return services;
+    }
 }
 
 public class AppServicesTests

@@ -20,6 +20,14 @@ dotnet publish (Join-Path $root "src\MediaRenamer.App\MediaRenamer.App.csproj") 
     -p:Version=$Version -p:DebugType=None -p:DebugSymbols=false -o $out
 if ($LASTEXITCODE -ne 0) { throw "publish failed" }
 
+# Native libraries (SkiaSharp, HarfBuzz) ship their debug symbols: about 100 MB the program never uses.
+Get-ChildItem $out -Recurse -Include *.pdb | Remove-Item -Force
+
+# Safety net: settings and keys live in %LOCALAPPDATA%\MediaRenamer (or "userdata" in portable mode), never in the package.
+$leaked = Get-ChildItem $out -Recurse -Force | Where-Object {
+    $_.Name -in @("secrets.dat", "providers.json", "userdata", "portable.txt") }
+if ($leaked) { throw "Personal files found in the package, publish stopped: $($leaked.FullName -join ', ')" }
+
 if ($Runtime -notlike "win-*") { Write-Host "Published to $out"; return }
 
 # Portable: the "portable.txt" marker makes the app keep config/cache in a local "userdata" folder.

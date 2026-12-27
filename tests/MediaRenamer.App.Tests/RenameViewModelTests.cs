@@ -80,10 +80,13 @@ public class RenameViewModelTests : IDisposable
         Assert.True(File.Exists(plan.Single(p => !p.IsSubtitle).Target));
         Assert.EndsWith(".ita.srt", plan.Single(p => p.IsSubtitle).Target);
         Assert.True(vm.CanUndo);
+        Assert.Empty(vm.Rows); // renamed files leave the list
 
         vm.UndoCommand.Execute(null);
         Assert.True(File.Exists(video));
         Assert.True(File.Exists(sub));
+        Assert.Equal(2, vm.Rows.Count); // and come back with their original names
+        Assert.Contains(vm.Rows, r => string.Equals(r.Path, video, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

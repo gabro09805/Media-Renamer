@@ -24,4 +24,7 @@ public sealed partial class ChooseMatchViewModel : ViewModelBase
     private ResultItem? _selected;
 
     public bool HasSelection => Selected is not null;
+
+    /// <summary>Hits without cover and type (AniDB) fetch them only when selected, to respect the provider's rate limit.</summary>
+    partial void OnSelectedChanged(ResultItem? value) => value?.EnsureDetails();
 }

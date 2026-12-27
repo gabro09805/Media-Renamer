@@ -9,14 +9,27 @@ using MediaRenamer.PluginHost;
 
 namespace MediaRenamer.App.ViewModels;
 
-/// <summary>A search hit. <see cref="Thumbnail"/> is filled asynchronously when the provider supplies a poster.</summary>
+/// <summary>
+/// A search hit. <see cref="Thumbnail"/> is filled asynchronously when the provider supplies a poster.
+/// Hits that come without cover, type or year (AniDB's title dump has none of them) get them from
+/// <paramref name="resolveDetails"/>, the provider's detail call, but only when <see cref="EnsureDetails"/> is called
+/// (on selection): AniDB allows about one request every 2 seconds, so fetching every hit up front would be slow
+/// and could get the client banned. The detail call is cached and reused when the hit is chosen.
+/// </summary>
 public sealed partial class ResultItem : ObservableObject
 {
-    public ResultItem(SearchResult result, string label, bool loadThumbnail = false)
+    private readonly Func<Task<MediaEntity?>>? _resolveDetails;
+    private bool _detailsRequested;
+    private bool _posterRequested;
+
+    public ResultItem(SearchResult result, string label, bool loadThumbnail = false, Func<Task<MediaEntity?>>? resolveDetails = null)
     {
         Result = result;
         Label = label;
-        if (loadThumbnail && result.PosterUri is { } uri) _ = LoadThumbnailAsync(uri);
+        _kind = result.Kind;
+        _year = result.Year;
+        _resolveDetails = resolveDetails;
+        if (loadThumbnail && result.PosterUri is { } uri) LoadPoster(uri);
     }
 
     public SearchResult Result { get; }
@@ -24,10 +37,55 @@ public sealed partial class ResultItem : ObservableObject
 
     [ObservableProperty] private Avalonia.Media.Imaging.Bitmap? _thumbnail;
 
-    private async Task LoadThumbnailAsync(Uri uri) => Thumbnail = await CoverCache.GetAsync(uri);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Subtitle))]
+    private string? _kind;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Subtitle))]
+    private int? _year;
 
     public Uri? PosterUri => Result.PosterUri;
-    public string Subtitle => string.Join(" · ", new[] { Result.Kind, Result.Year?.ToString() }.Where(s => !string.IsNullOrEmpty(s)));
+    public string Subtitle => string.Join(" · ", new[] { Kind, Year?.ToString() }.Where(s => !string.IsNullOrEmpty(s)));
+
+    /// <summary>Loads the details (cover, type, year) of a hit that came without them; it runs once per item.</summary>
+    public void EnsureDetails()
+    {
+        if (_detailsRequested || _resolveDetails is null) return;
+        _detailsRequested = true;
+        _ = ResolveAsync(_resolveDetails);
+    }
+
+    /// <summary>Shows what the details already loaded elsewhere say (e.g. the series picked in Edit Match).</summary>
+    public void UseDetails(MediaEntity? details)
+    {
+        if (details is null) return;
+        _detailsRequested = true;
+        if (details is Series { TypeName: { } type }) Kind = type;
+        Year ??= details.Year;
+        if (details.PosterUri is { } uri) LoadPoster(uri);
+    }
+
+    private void LoadPoster(Uri uri)
+    {
+        if (_posterRequested) return;
+        _posterRequested = true;
+        _ = LoadThumbnailAsync(uri);
+    }
+
+    private async Task LoadThumbnailAsync(Uri uri) => Thumbnail = await CoverCache.GetAsync(uri);
+
+    private async Task ResolveAsync(Func<Task<MediaEntity?>> resolve)
+    {
+        try
+        {
+            UseDetails(await resolve());
+        }
+        catch (Exception)
+        {
+            // Missing details are not an error: the row keeps what the search gave.
+        }
+    }
 }
 
 public sealed record EpisodeItem(Episode Episode, string Label);
@@ -173,7 +231,7 @@ public sealed partial class BindingInspectorViewModel : ViewModelBase, IDisposab
         return r.Year is { } y ? $"{title} ({y})" : title;
     }
 
-    /// <summary>Search hits may lack a cover (AniDB's title dump has none); the detail call (cached, rate-limited) does.</summary>
+    /// <summary>Search hits may lack a cover and type (AniDB's title dump has none); the detail call (cached, rate-limited) has them.</summary>
     public async Task<Uri?> ResolvePosterAsync(ResultItem item)
     {
         if (item.PosterUri is not null) return item.PosterUri;
@@ -181,6 +239,7 @@ public sealed partial class BindingInspectorViewModel : ViewModelBase, IDisposab
         try
         {
             var series = await ep.GetSeriesAsync(item.Result.Ref, Language, _services.Settings.GetConfig(entry.Provider), CancellationToken.None);
+            item.UseDetails(series);
             return series.PosterUri;
         }
         catch (Exception)

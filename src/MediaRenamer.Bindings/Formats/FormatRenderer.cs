@@ -74,7 +74,8 @@ public sealed class FormatRenderer
         }
     }
 
-    public RenderResult Render(string format, IBindingSource source)
+    /// <param name="replaceInvalid">False keeps characters Windows refuses (?, :, *…) so they can be shown and confirmed.</param>
+    public RenderResult Render(string format, IBindingSource source, bool replaceInvalid = true)
     {
         var warnings = new List<string>();
         try
@@ -116,7 +117,7 @@ public sealed class FormatRenderer
             }
 
             segments.Add(current.ToString());
-            var cleaned = segments.Select((s, i) => i == 0 && PathSanitizer.IsDriveLetter(s) ? s.ToUpperInvariant() : PathSanitizer.Segment(s)).Where(s => s.Length > 0).ToList();
+            var cleaned = segments.Select((s, i) => i == 0 && PathSanitizer.IsDriveLetter(s) ? s.ToUpperInvariant() : PathSanitizer.Segment(s, replaceInvalid)).Where(s => s.Length > 0).ToList();
             if (cleaned.Count == 0)
                 return new RenderResult(Array.Empty<string>(), warnings, new ExpressionException("The format produced an empty name.", 0, Math.Max(1, format.Length)));
 

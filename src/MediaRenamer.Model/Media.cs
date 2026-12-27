@@ -34,6 +34,8 @@ public sealed record Movie : MediaEntity
 public sealed record Series : MediaEntity
 {
     public SeriesType Type { get; init; }
+    /// <summary>The provider's own type name, as shown on its site (AniDB: "TV Series", "Movie", "OVA", "Web", ...).</summary>
+    public string? TypeName { get; init; }
     public IReadOnlyList<Season> Seasons { get; init; } = Array.Empty<Season>();
     public int SeasonCount => Seasons.Count;
     public IReadOnlyList<string> Genres { get; init; } = Array.Empty<string>();

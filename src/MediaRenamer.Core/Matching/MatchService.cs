@@ -220,7 +220,7 @@ public sealed class MatchService
         if (string.IsNullOrWhiteSpace(title)) return Failed(file, null, "No title detected in the file name.");
 
         var hits = await SearchVariantsAsync(title, q => provider.SearchMovieAsync(new SearchQuery(q, file.Detected.Year, prefs.OutputLanguage), config, ct));
-        var (hit, score, byUser) = await PickAsync(Rank(hits, title, file.Detected.Year).ToList(), minScore, title, new[] { System.IO.Path.GetFileName(file.Path) }, choose, ct);
+        var (hit, score, byUser) = await PickAsync(Rank(hits, title, file.Detected.Year).ToList(), minScore, title, file.Detected.Year, new[] { System.IO.Path.GetFileName(file.Path) }, choose, ct);
         if (hit is null)
             return Failed(file, null, $"No movie found for \"{title}\".");
 
@@ -249,7 +249,7 @@ public sealed class MatchService
         {
             var hits = await SearchVariantsAsync(title, q => provider.SearchSeriesAsync(new SearchQuery(q, file.Detected.Year, prefs.OutputLanguage), config, ct));
             var files = sameTitle.TryGetValue(key, out var group) ? group : new[] { System.IO.Path.GetFileName(file.Path) };
-            var (hit, score, _) = await PickAsync(Rank(hits, title, file.Detected.Year).ToList(), minScore, title, files, choose, ct);
+            var (hit, score, _) = await PickAsync(Rank(hits, title, file.Detected.Year).ToList(), minScore, title, file.Detected.Year, files, choose, ct);
             if (hit is null) data = null;
             else
             {
@@ -276,6 +276,8 @@ public sealed class MatchService
         }
 
         reasons.Add(how);
+        if (data.Series.Type == SeriesType.Movie)
+            reasons.Add($"Listed by the provider as a {data.Series.TypeName ?? "movie"}, not a TV series.");
         var more = FindMoreEpisodes(data.Episodes, file.Detected, episode, prefs);
         if (file.Detected.Episodes.Count > 1)
             reasons.Add(more.Count == file.Detected.Episodes.Count - 1 ? $"Multi-episode file: {more.Count + 1} episodes matched." : "Multi-episode file: some episodes were not found.");
@@ -339,19 +341,33 @@ public sealed class MatchService
         return null;
     }
 
-    /// <summary>Takes the best hit when it is clear; otherwise (several close or weak candidates) asks the user, if a chooser is available.</summary>
+    /// <summary>
+    /// Takes the best hit when it is clear; otherwise asks the user, if a chooser is available. Unclear means: a weak best hit,
+    /// a close second, or another hit whose title contains the whole searched title ("Ghost in the Shell" also matches
+    /// "The Ghost in the Shell" and "Ghost in the Shell (2008)"), unless the year in the file name confirms the best hit.
+    /// </summary>
     private static async Task<(SearchResult? Hit, double Score, bool ByUser)> PickAsync(List<(SearchResult? Hit, double Score)> ranked,
-        double minScore, string title, IReadOnlyList<string> files, ChooseCandidate? choose, CancellationToken ct)
+        double minScore, string title, int? year, IReadOnlyList<string> files, ChooseCandidate? choose, CancellationToken ct)
     {
         if (ranked.Count == 0 || ranked[0].Hit is null) return (null, 0, false);
         var best = ranked[0];
-        var ambiguous = best.Score < 0.9 || (ranked.Count > 1 && ranked[1].Score >= best.Score - 0.03);
+        var yearConfirmed = year is not null && best.Hit!.Year == year;
+        var ambiguous = best.Score < 0.9 || (ranked.Count > 1 && ranked[1].Score >= best.Score - 0.03)
+                        || (!yearConfirmed && ranked.Skip(1).Any(r => r.Hit is not null && ContainsTitle(r.Hit, title)));
         if (choose is not null && ambiguous)
         {
             var picked = await choose(title, files, ranked.Take(15).Select(r => r.Hit!).ToList(), ct);
             return picked is null ? (null, 0, true) : (picked, 1, true);
         }
         return best.Score >= minScore ? (best.Hit, best.Score, false) : (null, 0, false);
+    }
+
+    /// <summary>True when one of the hit's titles holds the searched title as whole words (case and punctuation ignored).</summary>
+    private static bool ContainsTitle(SearchResult hit, string title)
+    {
+        var q = TitleSimilarity.Normalize(title);
+        if (q.Length == 0) return false;
+        return hit.Titles.AllForMatching().Any(t => (" " + TitleSimilarity.Normalize(t) + " ").Contains(" " + q + " ", StringComparison.Ordinal));
     }
 
     private static IEnumerable<(SearchResult? Hit, double Score)> Rank(IReadOnlyList<SearchResult> hits, string title, int? year) =>

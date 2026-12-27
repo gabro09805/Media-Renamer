@@ -21,24 +21,52 @@ public static class PathSanitizer
     /// <summary>A lone drive designator such as "C:" (e.g. the {drive} binding) must keep its colon when it is the first segment.</summary>
     public static bool IsDriveLetter(string s) => s.Length == 2 && char.IsAsciiLetter(s[0]) && s[1] == ':';
 
-    public static string Segment(string segment)
+    /// <summary>
+    /// Cleans one folder or file name. With <paramref name="replaceInvalid"/> false only the cosmetic part runs
+    /// (spaces, trailing dots, dangling " - ", length, reserved names): characters Windows refuses stay visible,
+    /// so the user can see them and decide (see <see cref="InvalidSpans"/>).
+    /// </summary>
+    public static string Segment(string segment, bool replaceInvalid = true)
     {
-        var s = Regex.Replace(segment, @"(?<=\d):(?=\d)", ".");
-        s = Regex.Replace(s, @"\s*:\s*", " - ");
-        s = s.Replace('"', '\'');
-
-        var sb = new StringBuilder(s.Length);
-        foreach (var c in s)
+        var s = segment;
+        if (replaceInvalid)
         {
-            if (c < 32 || c is '<' or '>' or '|' or '?' or '*') continue;
-            sb.Append(c);
+            s = Regex.Replace(s, @"(?<=\d):(?=\d)", ".");
+            s = Regex.Replace(s, @"\s*:\s*", " - ");
+            s = s.Replace('"', '\'');
+
+            var sb = new StringBuilder(s.Length);
+            foreach (var c in s)
+            {
+                if (IsInvalidChar(c)) continue;
+                sb.Append(c);
+            }
+            s = sb.ToString();
         }
 
-        s = Regex.Replace(sb.ToString(), @"\s{2,}", " ").Trim().TrimEnd('.', ' ');
+        s = Regex.Replace(s, @"\s{2,}", " ").Trim().TrimEnd('.', ' ');
         s = Regex.Replace(s, @"^-\s+|\s+-$", "").Trim();
         if (s.Length > MaxSegmentLength) s = s[..MaxSegmentLength].TrimEnd('.', ' ');
 
         var stem = s.Contains('.') ? s[..s.IndexOf('.')] : s;
         return Reserved.Contains(stem.TrimEnd()) ? "_" + s : s;
     }
+
+    /// <summary>Characters no Windows file or folder name may contain.</summary>
+    public static bool IsInvalidChar(char c) => c < 32 || c is '<' or '>' or ':' or '"' or '|' or '?' or '*';
+
+    /// <summary>
+    /// The characters of a full path that Windows would refuse (outside its root, e.g. the colon of "C:\"),
+    /// as (start, length) ranges, for highlighting. Empty when the path is valid.
+    /// </summary>
+    public static IReadOnlyList<(int Start, int Length)> InvalidSpans(string fullPath)
+    {
+        var spans = new List<(int, int)>();
+        var root = Path.GetPathRoot(fullPath)?.Length ?? 0;
+        for (var i = root; i < fullPath.Length; i++)
+            if (IsInvalidChar(fullPath[i])) spans.Add((i, 1));
+        return spans;
+    }
+
+    public static bool HasInvalidChars(string fullPath) => InvalidSpans(fullPath).Count > 0;
 }
