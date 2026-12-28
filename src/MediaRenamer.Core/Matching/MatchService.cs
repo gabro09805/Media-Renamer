@@ -7,7 +7,7 @@ namespace MediaRenamer.Core.Matching;
 /// Matches imported videos against the single provider chosen by the user (no automatic fallback).
 /// Series data is fetched once per series and reused for every episode file.
 /// </summary>
-/// <summary>Asks the user which candidate is right for <paramref name="title"/>; returns null to skip.</summary>
+/// <summary>Asks the user which candidate is right for <paramref name="title"/>; returns null to skip. The list is empty when the search found nothing.</summary>
 public delegate Task<SearchResult?> ChooseCandidate(string title, IReadOnlyList<string> files, IReadOnlyList<SearchResult> candidates, CancellationToken ct);
 
 public sealed class MatchService
@@ -342,14 +342,19 @@ public sealed class MatchService
     }
 
     /// <summary>
-    /// Takes the best hit when it is clear; otherwise asks the user, if a chooser is available. Unclear means: a weak best hit,
+    /// Takes the best hit when it is clear; otherwise asks the user, if a chooser is available. Unclear means: no hits, a weak best hit,
     /// a close second, or another hit whose title contains the whole searched title ("Ghost in the Shell" also matches
     /// "The Ghost in the Shell" and "Ghost in the Shell (2008)"), unless the year in the file name confirms the best hit.
     /// </summary>
     private static async Task<(SearchResult? Hit, double Score, bool ByUser)> PickAsync(List<(SearchResult? Hit, double Score)> ranked,
         double minScore, string title, int? year, IReadOnlyList<string> files, ChooseCandidate? choose, CancellationToken ct)
     {
-        if (ranked.Count == 0 || ranked[0].Hit is null) return (null, 0, false);
+        if (ranked.Count == 0 || ranked[0].Hit is null)
+        {
+            // Nothing found: the user can still search with another text.
+            var found = choose is null ? null : await choose(title, files, Array.Empty<SearchResult>(), ct);
+            return found is null ? (null, 0, false) : (found, 1, true);
+        }
         var best = ranked[0];
         var yearConfirmed = year is not null && best.Hit!.Year == year;
         var ambiguous = best.Score < 0.9 || (ranked.Count > 1 && ranked[1].Score >= best.Score - 0.03)

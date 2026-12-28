@@ -90,10 +90,24 @@ public sealed partial class RenameViewModel : ViewModelBase
     private async Task<SearchResult?> ChooseAsync(string title, IReadOnlyList<string> files, IReadOnlyList<SearchResult> candidates, CancellationToken ct)
     {
         var language = CurrentPreferences.OutputLanguage;
-        var items = candidates.Select(c => new ResultItem(c,
+        ResultItem Item(SearchResult c) => new(c,
             (c.Titles.Resolve(language, MissingTranslationBehavior.UseEnglish) ?? c.Ref.Id) + (c.Year is { } y ? $" ({y})" : ""),
-            loadThumbnail: true, resolveDetails: DetailsResolver(c, language)));
-        return await CandidateChooser!(new ChooseMatchViewModel(title, files, items));
+            loadThumbnail: true, resolveDetails: DetailsResolver(c, language));
+        var provider = ActiveProvider?.Provider;
+        return await CandidateChooser!(new ChooseMatchViewModel(title, files, candidates.Select(Item),
+            async text => (await SearchAsync(provider, text, language, ct)).Select(Item).ToList()));
+    }
+
+    /// <summary>Search with the text typed by the user, on the same provider as the running match. The year of the file name is not applied.</summary>
+    private async Task<IReadOnlyList<SearchResult>> SearchAsync(IMediaProvider? provider, string text, string language, CancellationToken ct)
+    {
+        var query = new SearchQuery(text, null, language);
+        return provider switch
+        {
+            IEpisodeProvider p => await p.SearchSeriesAsync(query, _services.Settings.GetConfig(p), ct),
+            IMovieProvider p => await p.SearchMovieAsync(query, _services.Settings.GetConfig(p), ct),
+            _ => Array.Empty<SearchResult>(),
+        };
     }
 
     /// <summary>For hits without cover or type (AniDB): the provider's detail call, cached and reused when that hit is chosen.</summary>

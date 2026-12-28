@@ -166,6 +166,24 @@ public class MatchServiceTests
         Assert.Equal(MatchConfidence.None, r[0].Confidence);
     }
 
+    [Fact]
+    public async Task No_results_ask_the_chooser_once_per_series()
+    {
+        var asked = 0;
+        var r = await new MatchService().MatchAsync(new[] { F("zzz nothing S01E01.mkv"), F("zzz nothing S01E02.mkv") }, ProviderMode.Episode,
+            null, new FakeSeries(), new NoConfig(), new NoConfig(), new MatchPreferences(), default,
+            (title, files, candidates, ct) =>
+            {
+                asked++;
+                Assert.Empty(candidates);
+                Assert.Equal(2, files.Count);
+                return Task.FromResult<SearchResult?>(new SearchResult(new ProviderRef("fake", ProviderMode.Episode, "1"), Fx.Titles("Attack on Titan"), 2013, "series"));
+            });
+        Assert.Equal(1, asked);
+        Assert.Equal("To You", r[0].Episode!.Titles.All[0].Value);
+        Assert.Equal("That Day", r[1].Episode!.Titles.All[0].Value);
+    }
+
     private static MediaFile F(string path) => new()
     {
         Path = path,

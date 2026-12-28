@@ -26,6 +26,37 @@ public class ResultItemTests
     }
 
     [Fact]
+    public async Task Searching_another_text_replaces_the_candidates()
+    {
+        var searched = new List<string>();
+        var found = new ResultItem(new SearchResult(Ref, TitleSet.Empty, 1995, "Series"), "Right");
+        var chooser = new ChooseMatchViewModel("wrong", new[] { "a.mkv" }, Array.Empty<ResultItem>(), text =>
+        {
+            searched.Add(text);
+            return text == "fail" ? throw new InvalidOperationException("offline")
+                : Task.FromResult<IReadOnlyList<ResultItem>>(text == "right" ? new[] { found } : Array.Empty<ResultItem>());
+        });
+        Assert.Equal("wrong", chooser.Query);
+        Assert.False(chooser.HasSelection);
+
+        chooser.Query = " right ";
+        await chooser.SearchAsync();
+        Assert.Same(found, chooser.Selected);
+        Assert.True(chooser.HasSelection);
+
+        chooser.Query = "fail";
+        await chooser.SearchAsync();
+        Assert.Contains("offline", chooser.Status);
+        Assert.Same(found, Assert.Single(chooser.Candidates));
+
+        chooser.Query = "nothing";
+        await chooser.SearchAsync();
+        Assert.Empty(chooser.Candidates);
+        Assert.False(chooser.HasSelection);
+        Assert.Equal(new[] { "right", "fail", "nothing" }, searched);
+    }
+
+    [Fact]
     public void Details_keep_the_search_year_and_kind_when_they_have_none()
     {
         var item = new ResultItem(new SearchResult(Ref, TitleSet.Empty, 2026, "Series"), "x");

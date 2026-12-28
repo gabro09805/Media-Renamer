@@ -84,7 +84,7 @@ AniDB richiede un *client name* registrato su anidb.net. Inseriscilo in Preferen
 ## Come si usa
 
 1. **Carica i file**: usa il pulsante **Load**. A sinistra vedi i nomi originali.
-2. **Scegli la fonte**: apri il menu **Fetch Data** (o **Match**) e scegli provider e modalità, ad esempio *TMDB – Episode Mode* per una serie. Il programma non sceglie mai il provider al posto tuo e non passa da solo a un altro se non trova nulla.
+2. **Scegli la fonte**: apri il menu **Fetch Data** (o **Match**) e scegli provider e modalità, ad esempio *TMDB – Episode Mode* per una serie. Il programma non sceglie mai il provider al posto tuo e non passa da solo a un altro se non trova nulla. Se non trova risultati, o ne trova più di uno plausibile, si apre la finestra **Select best match**: scegli quello giusto oppure modifica il testo e premi **Search** (o Invio) per cercare di nuovo.
 3. **Controlla l'anteprima**: a destra, in *New Names*, vedi i nuovi nomi. Le cartelle hanno colori diversi per livello, così si distinguono dal nome del file. Le righe incerte sono segnalate. Un check verde indica un file che ha già esattamente quel nome e percorso (anche se il nome corrisponde a quello che darebbe Validate): non verrà toccato.
 4. **Correggi se serve**: con **Edit** (o doppio clic su un nuovo nome) scegli a mano serie, episodio o film. Con **Search Episodes** associ gli episodi cercandoli direttamente.
 5. **Scegli il formato**: con **Edit Format** modifichi come devono essere composti i nomi ([vedi sotto](#formati-e-binding)).
