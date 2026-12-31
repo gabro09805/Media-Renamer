@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="MediaRenamer.App.App"
              xmlns:local="using:MediaRenamer.App"
+             xmlns:ctl="using:MediaRenamer.App.Controls"
              RequestedThemeVariant="Default">
              <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
 
@@ -133,6 +134,23 @@
         </Style>
         <Style Selector="TextBox">
             <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <!-- Search boxes: Clear and Paste always at hand, because with a touch screen a tap never opens the Paste menu. -->
+        <Style Selector="TextBox.search">
+            <Setter Property="InnerRightContent">
+                <Template>
+                    <StackPanel Orientation="Horizontal">
+                        <Button ctl:Ic.Icon="close" ToolTip.Tip="Clear" Command="{Binding $parent[TextBox].Clear}" />
+                        <Button ctl:Ic.Icon="paste" ToolTip.Tip="Paste" Command="{Binding $parent[TextBox].Paste}" />
+                    </StackPanel>
+                </Template>
+            </Setter>
+        </Style>
+        <Style Selector="TextBox.search StackPanel > Button">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinWidth" Value="38" />
         </Style>
     </Application.Styles>
 </Application>

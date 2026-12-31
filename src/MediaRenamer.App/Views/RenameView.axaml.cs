@@ -19,9 +19,45 @@ public partial class RenameView : UserControl
         EnableDragReorder(OriginalList, (rows, delta) => _vm!.MoveOriginals(rows, delta));
         EnableDragReorder(NewList, (rows, delta) => _vm!.MoveNewNames(rows, delta));
 
+        SyncVerticalScroll();
+
         var linkMenu = new ContextMenu();
         linkMenu.Opening += (_, e) => { if (!FillLinkMenu(linkMenu)) e.Cancel = true; };
         OriginalList.ContextMenu = linkMenu;
+    }
+
+    /// <summary>
+    /// The two lists show the same rows, so they scroll vertically as one (horizontally each keeps its own position).
+    /// </summary>
+    private void SyncVerticalScroll()
+    {
+        ScrollViewer? left = null, right = null;
+        var syncing = false;
+        OriginalList.TemplateApplied += (_, e) => { left = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer"); Watch(left, () => right); };
+        NewList.TemplateApplied += (_, e) => { right = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer"); Watch(right, () => left); };
+
+        void Watch(ScrollViewer? source, Func<ScrollViewer?> other)
+        {
+            if (source is null) return;
+            source.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ScrollViewer.ViewportProperty) EqualizeRange();
+                if (e.Property != ScrollViewer.OffsetProperty || syncing || other() is not { } target) return;
+                syncing = true;
+                try { target.Offset = target.Offset.WithY(source.Offset.Y); }
+                finally { syncing = false; }
+            };
+        }
+
+        // When the buttons wrap on more lines on one side, that list is shorter and scrolls further:
+        // the taller one gets the difference as empty space at the end, so both reach the bottom together.
+        void EqualizeRange()
+        {
+            if (left is null || right is null) return;
+            var difference = left.Viewport.Height - right.Viewport.Height;
+            OriginalList.Padding = new Avalonia.Thickness(0, 0, 0, Math.Max(0, difference));
+            NewList.Padding = new Avalonia.Thickness(0, 0, 0, Math.Max(0, -difference));
+        }
     }
 
     /// <summary>Right-click on a subtitle: choose the video it follows, or match it on its own.</summary>

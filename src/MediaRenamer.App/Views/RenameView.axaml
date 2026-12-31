@@ -8,6 +8,10 @@
         <Style Selector="WrapPanel.bar > Button"><Setter Property="Margin" Value="2" /><Setter Property="Padding" Value="8,6" /></Style>
         <Style Selector="ListBoxItem" x:DataType="vm:FileRowViewModel">
             <Setter Property="Background" Value="{Binding RowBackground}" />
+            <!-- Same fixed height in both lists (a fallback font would make a row taller), so the two sides stay aligned while scrolling. -->
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
     </UserControl.Styles>
     <Panel>
@@ -44,7 +48,7 @@
                         <Button ctl:Ic.Icon="trash" Content="Clear" Command="{Binding ClearCommand}" />
                     </WrapPanel>
                     <ListBox x:Name="OriginalList" ItemsSource="{Binding Rows}" SelectionMode="Multiple" KeyDown="OnOriginalKeyDown"
-                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                             ScrollViewer.HorizontalScrollBarVisibility="Visible">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:FileRowViewModel">
                                 <TextBlock Text="{Binding DisplayOriginal}" ToolTip.Tip="{Binding Path}" />
@@ -83,7 +87,7 @@
                         <Button ctl:Ic.Icon="edit" Content="Edit" Click="OnEditMatch" ToolTip.Tip="Change the series, the episode or the movie of the selected file" />
                         <Button ctl:Ic.Icon="sliders" Content="Edit Format" Click="OnEditFormat" />
                     </WrapPanel>
-                    <ListBox x:Name="NewList" ItemsSource="{Binding Rows}" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    <ListBox x:Name="NewList" ItemsSource="{Binding Rows}" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Visible"
                              DoubleTapped="OnNewNameDoubleTapped">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:FileRowViewModel">

@@ -6,11 +6,14 @@
 #>
 param(
     [string]$Runtime = "win-x64",
-    [string]$Version = "0.1.0"
+    [string]$Version # default: the version in Directory.Build.props
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
+if (-not $Version) { $Version = "$(([xml](Get-Content (Join-Path $root "Directory.Build.props") -Raw)).Project.PropertyGroup.Version)".Trim() }
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version '$Version': expected something like 1.2.3" }
+Write-Host "Version: $Version"
 $out = Join-Path $root "dist\MediaRenamer"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 

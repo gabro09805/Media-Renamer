@@ -22,6 +22,10 @@ public sealed partial class PreferencesViewModel : ViewModelBase
     }
 
     public string Header => "Preferences";
+
+    /// <summary>Program version, set in Directory.Build.props (the same number as the GitHub release).</summary>
+    public string VersionText { get; } = "MediaRenamer " + typeof(PreferencesViewModel).Assembly.GetName().Version?.ToString(3);
+
     public ObservableCollection<ProviderSettingsViewModel> Providers { get; }
     public IReadOnlyList<string> PluginProblems { get; }
     public bool HasPluginProblems => PluginProblems.Count > 0;

@@ -55,6 +55,9 @@
                 <Button ctl:Ic.Icon="trash" Content="Clear cache" Command="{Binding ClearCacheCommand}" />
                 <TextBlock Text="{Binding CacheStatus}" VerticalAlignment="Center" />
             </StackPanel>
+
+            <TextBlock Text="Version" FontSize="18" FontWeight="SemiBold" />
+            <SelectableTextBlock Text="{Binding VersionText}" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

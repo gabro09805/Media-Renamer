@@ -162,7 +162,9 @@ Crea nella cartella `dist`:
 - `MediaRenamer-portable.zip` – la versione portabile;
 - `MediaRenamer-Setup.exe` – l'installer, **solo se** è installato [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc.exe`).
 
-Opzioni: `-Version 1.0.0` imposta il numero di versione, `-Runtime linux-x64` pubblica per Linux (senza installer né zip; non provato).
+Il numero di versione è scritto solo in `Directory.Build.props`: da lì lo prendono la pagina *Preferences*, l'installer e i file pubblicati. Prima di una release su GitHub va aggiornato allo stesso numero della release.
+
+Opzioni: `-Version 1.0.0` usa un altro numero di versione solo per quella pubblicazione, `-Runtime linux-x64` pubblica per Linux (senza installer né zip; non provato).
 
 L'icona dell'applicazione è `src/MediaRenamer.App/Assets/MediaRenamer.ico`; per rigenerarla, `scripts/make-icon.ps1`.
 

@@ -49,10 +49,39 @@ public class EditMatchTests
         await vm.SearchAsync();
         Assert.Single(vm.Results);
         vm.SelectedResult = vm.Results[0];
-        await vm.Loading;
+        await vm.OpenSelectedSeriesAsync();
         Assert.Equal(2, vm.SelectedEpisode!.Episode.Number.Episode);
         Assert.True(vm.CanConfirm);
         Assert.Equal("Show", vm.SelectedName);
+    }
+
+    [Fact]
+    public async Task Shows_either_the_results_or_the_episodes()
+    {
+        var (vm, _) = Create();
+        await vm.Loading;
+        Assert.True(vm.ShowEpisodes);
+        Assert.False(vm.CanGoBack);
+
+        await vm.SearchAsync();
+        Assert.True(vm.ShowResults);
+        Assert.False(vm.ShowEpisodes);
+        Assert.False(vm.CanConfirm); // the episode of the previous series is hidden: it must not be applied
+
+        vm.SelectedResult = vm.Results[0];
+        await vm.Loading;
+        Assert.True(vm.ShowResults); // selecting only loads the cover and details
+        Assert.False(vm.CanConfirm);
+
+        await vm.OpenSelectedSeriesAsync();
+        Assert.False(vm.ShowResults);
+        Assert.True(vm.ShowEpisodes);
+        Assert.True(vm.CanConfirm);
+
+        vm.BackToResultsCommand.Execute(null);
+        Assert.True(vm.ShowResults);
+        await vm.OpenSelectedSeriesAsync(); // the same series can be chosen again
+        Assert.True(vm.ShowEpisodes);
     }
 
     [Fact]

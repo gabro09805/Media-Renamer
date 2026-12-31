@@ -21,6 +21,7 @@ public sealed partial class EditMatchViewModel : ViewModelBase
     private readonly MatchResult _current;
     private Series? _series;
     private Movie? _movie;
+    private ResultItem? _loadedResult;
     private int _version;
     private Task _loading = Task.CompletedTask;
 
@@ -52,7 +53,25 @@ public sealed partial class EditMatchViewModel : ViewModelBase
     [ObservableProperty] private EpisodeItem? _selectedEpisode;
     [ObservableProperty] private string _status = "Pick an episode, or search for another series.";
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _hasResults;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoBack))]
+    private bool _hasResults;
+
+    /// <summary>One list at a time: the search results, or (series only) the episodes of the chosen series.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEpisodes))]
+    [NotifyPropertyChangedFor(nameof(ShowSelected))]
+    [NotifyPropertyChangedFor(nameof(CanGoBack))]
+    [NotifyPropertyChangedFor(nameof(CanConfirm))]
+    private bool _showResults;
+
+    public bool ShowEpisodes => IsSeries && !ShowResults;
+
+    /// <summary>While a series is being chosen the previous one is not shown as selected.</summary>
+    public bool ShowSelected => !IsSeries || !ShowResults;
+
+    public bool CanGoBack => ShowEpisodes && HasResults;
 
     /// <summary>"Apply to all" (every file of the same series/movie, episode by episode) vs "Apply only to selected item".</summary>
     [ObservableProperty]
@@ -75,7 +94,7 @@ public sealed partial class EditMatchViewModel : ViewModelBase
 
     private string Language => _services.MatchPreferences.Current.OutputLanguage;
 
-    public bool CanConfirm => IsSeries ? _series is not null && SelectedEpisode is not null : _movie is not null;
+    public bool CanConfirm => IsSeries ? ShowEpisodes && _series is not null && SelectedEpisode is not null : _movie is not null;
 
     partial void OnSelectedEpisodeChanged(EpisodeItem? value) => OnPropertyChanged(nameof(CanConfirm));
 
@@ -83,6 +102,33 @@ public sealed partial class EditMatchViewModel : ViewModelBase
     {
         if (value is not null) _loading = LoadResultAsync(value);
     }
+
+    /// <summary>From the episodes back to the series found by the last search.</summary>
+    [RelayCommand]
+    private void BackToResults()
+    {
+        if (!CanGoBack) return;
+        ShowResults = true;
+        Status = ResultsStatus();
+    }
+
+    /// <summary>
+    /// Confirms the selected series and shows its episodes. Selecting it only loads its cover and details,
+    /// so the results can be browsed; here that loading is awaited when still running.
+    /// </summary>
+    public async Task OpenSelectedSeriesAsync()
+    {
+        if (!IsSeries || !ShowResults || SelectedResult is not { } item) return;
+        await _loading;
+        if (SelectedResult != item || _loadedResult != item) return; // failed, or another one was selected meanwhile
+        ShowResults = false;
+        Status = EpisodesStatus();
+    }
+
+    private string EpisodesStatus() => AllEpisodes.Count == 0 ? "This series has no episodes." : $"{AllEpisodes.Count} episode(s). Select the right one.";
+
+    private string ResultsStatus() => Results.Count == 0 ? "No results."
+        : IsSeries ? $"{Results.Count} series found. Double-click one to see its episodes." : $"{Results.Count} movie(s) found. Select one.";
 
     /// <summary>The match to apply, or null while the choice is incomplete.</summary>
     public MatchResult? Build()
@@ -115,7 +161,8 @@ public sealed partial class EditMatchViewModel : ViewModelBase
             Results.Clear();
             foreach (var h in hits) Results.Add(new ResultItem(h, Label(h), loadThumbnail: true));
             HasResults = hits.Count > 0;
-            Status = hits.Count == 0 ? "No results." : IsSeries ? $"{hits.Count} series found. Select one to see its episodes." : $"{hits.Count} movie(s) found. Select one.";
+            ShowResults = HasResults;
+            Status = ResultsStatus();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -149,9 +196,14 @@ public sealed partial class EditMatchViewModel : ViewModelBase
         {
             if (_provider.Provider is IEpisodeProvider ep)
             {
-                await LoadSeriesAsync(ep, item.Result.Ref, null, null);
-                // AniDB search hits have no cover, type or year: the details just loaded do.
-                if (_series?.Source == item.Result.Ref) item.UseDetails(_series);
+                if (await LoadSeriesAsync(ep, item.Result.Ref, null, null))
+                {
+                    // AniDB search hits have no cover, type or year: the details just loaded do.
+                    if (_series?.Source == item.Result.Ref) item.UseDetails(_series);
+                    _loadedResult = item;
+                    if (ShowResults) Status = $"{AllEpisodes.Count} episode(s). Double-click the series to see them.";
+                }
+                else if (SelectedResult == item) SelectedResult = null; // failed: selecting it again retries
             }
             else if (_provider.Provider is IMovieProvider mp)
             {
@@ -174,7 +226,8 @@ public sealed partial class EditMatchViewModel : ViewModelBase
         }
     }
 
-    private async Task LoadSeriesAsync(IEpisodeProvider ep, ProviderRef id, Series? knownSeries, Episode? currentEpisode)
+    /// <summary>False when the loading failed or was superseded by a newer request.</summary>
+    private async Task<bool> LoadSeriesAsync(IEpisodeProvider ep, ProviderRef id, Series? knownSeries, Episode? currentEpisode)
     {
         var version = ++_version;
         IsBusy = true;
@@ -183,7 +236,7 @@ public sealed partial class EditMatchViewModel : ViewModelBase
             var config = _services.Settings.GetConfig(_provider.Provider);
             var series = knownSeries ?? await ep.GetSeriesAsync(id, Language, config, CancellationToken.None);
             var episodes = await ep.GetEpisodesAsync(id, LanguageTag.WithEnglish(Language), config, CancellationToken.None);
-            if (version != _version) return;
+            if (version != _version) return false;
 
             _series = series;
             AllEpisodes = episodes;
@@ -197,11 +250,13 @@ public sealed partial class EditMatchViewModel : ViewModelBase
                 : FromOriginalNumbering();
             OnPropertyChanged(nameof(SelectedName));
             OnPropertyChanged(nameof(CanConfirm));
-            Status = episodes.Count == 0 ? "This series has no episodes." : $"{episodes.Count} episode(s). Select the right one.";
+            Status = EpisodesStatus();
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (version == _version) Status = "Loading failed: " + ex.Message;
+            return false;
         }
         finally
         {

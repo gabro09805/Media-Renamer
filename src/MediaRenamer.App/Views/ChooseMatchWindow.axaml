@@ -18,7 +18,7 @@
         </TextBlock>
 
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBox Text="{Binding Query}" PlaceholderText="Name to search" KeyDown="OnQueryKeyDown" />
+            <TextBox Classes="search" Text="{Binding Query}" PlaceholderText="Name to search" KeyDown="OnQueryKeyDown" />
             <Button ctl:Ic.Icon="search" Grid.Column="1" Content="Search" Command="{Binding SearchCommand}" />
         </Grid>
 

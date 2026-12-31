@@ -14,7 +14,7 @@
                     <DataTemplate x:DataType="host:ProviderEntry"><TextBlock Text="{Binding Label}" /></DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBox x:Name="QueryBox" Grid.Column="1" Text="{Binding Query}" PlaceholderText="Name to search" KeyDown="OnQueryKeyDown" />
+            <TextBox x:Name="QueryBox" Grid.Column="1" Classes="search" Text="{Binding Query}" PlaceholderText="Name to search" KeyDown="OnQueryKeyDown" />
             <Button ctl:Ic.Icon="search" Grid.Column="2" Content="Search" Command="{Binding SearchCommand}" />
         </Grid>
         <TextBlock Grid.Row="1" Text="{Binding Status}" Opacity="0.8" TextWrapping="Wrap" />

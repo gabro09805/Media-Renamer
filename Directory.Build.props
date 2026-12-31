@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- The only place where the version is written: Preferences, publish.ps1 and the installer read it.
+         Before a GitHub release set it to the release number (tag v0.2.2 = 0.2.2). -->
+    <Version>0.3.0</Version>
+  </PropertyGroup>
+</Project>

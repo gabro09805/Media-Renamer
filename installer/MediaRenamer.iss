@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #error AppVersion is missing: build the installer with scripts\publish.ps1
 #endif
 
 [Setup]

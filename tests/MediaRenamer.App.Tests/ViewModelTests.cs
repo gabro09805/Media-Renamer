@@ -51,6 +51,15 @@ internal sealed class Env
 public class AppServicesTests
 {
     [Fact]
+    public void Preferences_show_the_version_of_Directory_Build_props()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Directory.Build.props"))) dir = dir.Parent;
+        var version = System.Xml.Linq.XDocument.Load(Path.Combine(dir!.FullName, "Directory.Build.props")).Descendants("Version").Single().Value;
+        Assert.Equal("MediaRenamer " + version, new PreferencesViewModel(new Env().CreateServices()).VersionText);
+    }
+
+    [Fact]
     public void Registers_builtin_providers_as_distinct_mode_entries()
     {
         var s = new Env().CreateServices();
